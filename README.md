@@ -10,6 +10,14 @@ The goal is not to replace human approval with AI. Instead, the system combines 
 
 ---
 
+## Live Demo & Video Demonstration
+
+- **Live Application:** [https://invoiceguard-1zfh.onrender.com/](https://invoiceguard-1zfh.onrender.com/) *(Render free-tier instances may take 30–60s to wake from idle)*
+- **Video Demonstration:** [Watch the InvoiceGuard Demo Video (Google Drive)](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view?usp=sharing)
+- **GitHub Repository:** [https://github.com/shivarajrathod08/invoiceguard-ap-verification](https://github.com/shivarajrathod08/invoiceguard-ap-verification)
+
+---
+
 ## Questions I asked (and the answers), and questions I'd still ask
 
 Since direct access to the city council accounts team was not available, I documented the questions I would ask stakeholders and the assumptions used for the MVP in [`QUESTIONS_AND_ASSUMPTIONS.md`](./QUESTIONS_AND_ASSUMPTIONS.md).
@@ -113,8 +121,8 @@ Clean modular monolith under [`backend/src/main/java/com/invoiceguard/`](./backe
 **1. Clone the repository**
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
-cd SmartDocs
+git clone https://github.com/shivarajrathod08/invoiceguard-ap-verification.git
+cd invoiceguard-ap-verification
 ```
 
 **2. Configure environment variables**
@@ -180,13 +188,13 @@ API documentation (when backend is running): `http://localhost:8080/swagger-ui.h
 
 **Free-tier limitations:** Render Free web services spin down after 15 minutes of idle (~30–60s cold start), and Render Free PostgreSQL databases expire 30 days after creation unless upgraded to a paid plan.
 
-### Live deployment *(pending Docker & Render verification)*
+### Live deployment
 
-**Render application:** <YOUR_RENDER_DEPLOYMENT_URL>
+**Render application:** [https://invoiceguard-1zfh.onrender.com/](https://invoiceguard-1zfh.onrender.com/)
 
-**API health check:** <YOUR_RENDER_HEALTH_CHECK_URL>
+**API health check:** <YOUR_RENDER_HEALTH_CHECK_URL> *(endpoint path `/api/health` is configured in [`render.yaml`](./render.yaml); public health-check URL not separately verified in this documentation check)*
 
-> Note: `Dockerfile` and `render.yaml` are configured in the repository, but Docker image builds and live Render deployment have **not yet been verified**.
+> Deployed on Render using [`Dockerfile`](./Dockerfile) and [`render.yaml`](./render.yaml). Automated tests and local manual end-to-end verification results are detailed below and in [`VERIFICATION_LOG.md`](./VERIFICATION_LOG.md).
 
 ---
 
@@ -233,7 +241,7 @@ AI-generated extraction results are treated as untrusted input. Backend validati
 - **No Enterprise Auth/RBAC:** The MVP records an editable clerk identity (`M. Vance` default) for audit attribution rather than enforcing SSO/RBAC login; do not expose as an unauthenticated production AP system.
 - **Transient File Preview Only:** Uploaded files are hashed and held in an in-memory LRU cache (`TEMPORARY_IN_MEMORY`, 25-file cap) and are not persisted across container restarts (invoice metadata, line items, validation results, and audit history persist in PostgreSQL).
 - **Vendor Master & Normalization:** Suffix/punctuation/Unicode normalization catches formatting differences but cannot reconcile unrelated DBA trading names without an external Vendor Master database.
-- **Container & Cloud Deployment Pending:** `Dockerfile` and `render.yaml` are provided, but Docker image builds and live Render cloud deployment have not yet been executed or verified.
+- **Remaining Unverified Edge Cases:** Automated tests verify backend logic against local PostgreSQL 18.6 (`@MockitoBean GeminiExtractionClient` in integration tests) and `npm run build` verifies the frontend bundle; explicit >15 MB browser upload stress testing, live DB outage UI simulation, and a separate public `/api/health` endpoint probe were not executed in this verification pass.
 
 ---
 
@@ -250,4 +258,8 @@ AI-generated extraction results are treated as untrusted input. Backend validati
 
 ---
 
-## Demo: <YOUR_3_TO_5_MINUTE_VIDEO_LINK>
+## Demo
+
+- **Video Demonstration:** [Watch the InvoiceGuard Demo Video (Google Drive)](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view?usp=sharing)
+- **Live Application:** [https://invoiceguard-1zfh.onrender.com/](https://invoiceguard-1zfh.onrender.com/)
+- **Source Repository:** [https://github.com/shivarajrathod08/invoiceguard-ap-verification](https://github.com/shivarajrathod08/invoiceguard-ap-verification)
