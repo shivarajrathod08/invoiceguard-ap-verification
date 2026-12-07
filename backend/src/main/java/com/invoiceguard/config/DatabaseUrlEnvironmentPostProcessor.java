@@ -20,6 +20,21 @@ public class DatabaseUrlEnvironmentPostProcessor implements EnvironmentPostProce
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         String explicitJdbc = environment.getProperty("SPRING_DATASOURCE_URL");
+        String dbUser = environment.getProperty("DATABASE_USERNAME");
+        String dbPass = environment.getProperty("DATABASE_PASSWORD");
+        Map<String, Object> fallbackAuth = new HashMap<>();
+        if ((environment.getProperty("SPRING_DATASOURCE_USERNAME") == null || environment.getProperty("SPRING_DATASOURCE_USERNAME").isBlank())
+                && dbUser != null && !dbUser.isBlank()) {
+            fallbackAuth.put("spring.datasource.username", dbUser);
+        }
+        if ((environment.getProperty("SPRING_DATASOURCE_PASSWORD") == null || environment.getProperty("SPRING_DATASOURCE_PASSWORD").isBlank())
+                && dbPass != null && !dbPass.isBlank()) {
+            fallbackAuth.put("spring.datasource.password", dbPass);
+        }
+        if (!fallbackAuth.isEmpty()) {
+            environment.getPropertySources().addFirst(new MapPropertySource("databaseFallbackCredentials", fallbackAuth));
+        }
+
         if (explicitJdbc != null && !explicitJdbc.isBlank()) {
             return;
         }
