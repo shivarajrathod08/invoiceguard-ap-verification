@@ -155,8 +155,8 @@ public class ExtractionWorkflowService {
             );
 
             // Multi-layer duplicate detection (advisory-locked & DB constraint backed)
-            DuplicateCheckResult dupResult = duplicateDetectionService.evaluatePostExtractionDuplicates(inv);
             boolean wasAlreadyFileDup = inv.getDuplicateStatus() == DuplicateStatus.EXACT_FILE;
+            DuplicateCheckResult dupResult = duplicateDetectionService.evaluatePostExtractionDuplicates(inv);
             inv.setDuplicateStatus(dupResult.duplicateStatus());
             inv.setDuplicateMatchInvoiceId(dupResult.matchedInvoiceId());
             try {

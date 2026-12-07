@@ -28,12 +28,15 @@ public interface InvoiceRepository extends JpaRepository<InvoiceEntity, UUID>, J
             SELECT i FROM InvoiceEntity i
             WHERE i.normalizedVendorName = :normVendor
               AND i.normalizedInvoiceNumber = :normInvoiceNum
-              AND i.duplicateStatus IN ('NONE', 'POTENTIAL')
-              AND i.status <> 'REJECTED'
               AND i.id <> :excludeId
-            ORDER BY i.createdAt ASC
+            ORDER BY
+              CASE WHEN i.status = 'VERIFIED' THEN 0
+                   WHEN i.status <> 'REJECTED' AND i.duplicateStatus IN ('NONE', 'POTENTIAL') THEN 1
+                   WHEN i.status <> 'REJECTED' THEN 2
+                   ELSE 3 END ASC,
+              i.createdAt ASC
             """)
-    List<InvoiceEntity> findCanonicalByVendorAndInvoiceNumber(
+    List<InvoiceEntity> findIdentityMatchesByVendorAndInvoiceNumber(
             @Param("normVendor") String normVendor,
             @Param("normInvoiceNum") String normInvoiceNum,
             @Param("excludeId") UUID excludeId);

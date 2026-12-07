@@ -1,5 +1,6 @@
 package com.invoiceguard.duplicate;
 
+import java.text.Normalizer;
 import java.util.Locale;
 import java.util.Set;
 
@@ -16,16 +17,19 @@ public final class NormalizationUtils {
     private NormalizationUtils() {}
 
     /**
-     * Normalizes vendor names by lowercasing, removing punctuation, collapsing whitespace,
+     * Normalizes vendor names by NFKC-normalizing Unicode, lowercasing, stripping apostrophes,
+     * replacing punctuation/Unicode spaces with spaces, collapsing whitespace,
      * and stripping trailing corporate legal suffixes.
      */
     public static String normalizeVendorName(String vendorName) {
         if (vendorName == null || vendorName.isBlank()) {
             return null;
         }
-        String cleaned = vendorName.toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9\\s]", " ")
-                .replaceAll("\\s+", " ")
+        String unicodeNormalized = Normalizer.normalize(vendorName, Normalizer.Form.NFKC);
+        String cleaned = unicodeNormalized.toLowerCase(Locale.ROOT)
+                .replaceAll("['’`]", "")
+                .replaceAll("[^a-z0-9\\p{Z}\\s]", " ")
+                .replaceAll("[\\p{Z}\\s]+", " ")
                 .trim();
         if (cleaned.isEmpty()) {
             return null;
@@ -45,15 +49,17 @@ public final class NormalizationUtils {
     }
 
     /**
-     * Normalizes invoice numbers for duplicate matching by uppercasing and stripping separators
-     * (hyphens, spaces, slashes, hashes, dots), while preserving leading zeros.
+     * Normalizes invoice numbers for duplicate matching by NFKC-normalizing Unicode, uppercasing,
+     * and stripping whitespace and separators (ASCII/Unicode dashes, slashes, hashes, dots),
+     * while preserving leading zeros.
      */
     public static String normalizeInvoiceNumber(String invoiceNumber) {
         if (invoiceNumber == null || invoiceNumber.isBlank()) {
             return null;
         }
-        String normalized = invoiceNumber.toUpperCase(Locale.ROOT)
-                .replaceAll("[\\s\\-_/#.]+", "")
+        String unicodeNormalized = Normalizer.normalize(invoiceNumber, Normalizer.Form.NFKC);
+        String normalized = unicodeNormalized.toUpperCase(Locale.ROOT)
+                .replaceAll("[\\p{Z}\\s\\p{Pd}_/#.:]+", "")
                 .trim();
         return normalized.isEmpty() ? null : normalized;
     }

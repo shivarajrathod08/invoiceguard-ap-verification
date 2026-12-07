@@ -20,11 +20,17 @@ class NormalizationAndParserTest {
                 .isEqualTo("civictech solutions");
         assertThat(NormalizationUtils.normalizeVendorName("CIVICTECH SOLUTIONS, INC."))
                 .isEqualTo("civictech solutions");
+        assertThat(NormalizationUtils.normalizeVendorName("  ABC\u00A0OFFICE,  SUPPLIES  LTD. "))
+                .isEqualTo("abc office supplies");
+        assertThat(NormalizationUtils.normalizeVendorName("O'Brien & Sons Corp."))
+                .isEqualTo("obrien sons");
 
         assertThat(NormalizationUtils.normalizeInvoiceNumber("INV-2026-0042"))
                 .isEqualTo("INV20260042");
         assertThat(NormalizationUtils.normalizeInvoiceNumber("inv 2026/0042"))
                 .isEqualTo("INV20260042");
+        assertThat(NormalizationUtils.normalizeInvoiceNumber("ABC\u20132026\u20141042"))
+                .isEqualTo("ABC20261042");
     }
 
     @Test

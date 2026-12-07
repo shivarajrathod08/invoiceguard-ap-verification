@@ -17,7 +17,7 @@ This document transparently explains how AI tools were used during development, 
 
 ## 2. How Google Gemini Is Used at Runtime
 
-- **Role:** Multimodal document data extraction only (`gemini-2.5-flash` via server-side `GeminiExtractionClient` calling the Gemini REST `generateContent` endpoint).
+- **Role:** Multimodal document data extraction only (`gemini-3.5-flash-lite` via server-side `GeminiExtractionClient` calling the Gemini REST `generateContent` endpoint).
 - **Security & Isolation:**
   - The `GEMINI_API_KEY` is stored strictly on the backend via environment variables and transmitted only in the `x-goog-api-key` HTTP header. It is never exposed to the browser or committed to Git.
   - System instructions explicitly treat all text/visuals inside uploaded invoices as **untrusted data** to defend against prompt injection embedded in supplier documents.

@@ -81,7 +81,7 @@ These assumptions should be revisited with the council before production use. Se
 | Backend | Java 21, Spring Boot 3.5.16, Apache PDFBox 3.0.4, SpringDoc OpenAPI |
 | Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4 |
 | Database | PostgreSQL (tested on PostgreSQL 18.6) |
-| AI extraction | Google Gemini API (`gemini-2.5-flash` structured JSON schema) |
+| AI extraction | Google Gemini API (`gemini-3.5-flash-lite` structured JSON schema) |
 | Database migrations | Flyway (`V1__init_schema.sql`) |
 | Build tool | Maven Wrapper (`./mvnw` / `mvnw.cmd`) |
 | Deployment | Docker multi-stage build + Render (`render.yaml`) |
@@ -210,7 +210,7 @@ AI tools were used to support development and document processing (detailed in [
 
 - **Google Antigravity:** Assisted with implementation planning, code generation, debugging, and development workflows.
 - **Google Stitch MCP:** Generated the `InvoiceGuard` design system and all 7 UI screens used as the frontend source of truth.
-- **Google Gemini API:** Used server-side (`gemini-2.5-flash`) for structured JSON extraction from invoice PDFs and images.
+- **Google Gemini API:** Used server-side (`gemini-3.5-flash-lite`) for structured JSON extraction from invoice PDFs and images.
 
 AI-generated extraction results are treated as untrusted input. Backend validation independently checks financial calculations and business rules in `BigDecimal`. Human review remains necessary for incomplete, inconsistent, or potentially duplicate invoices.
 

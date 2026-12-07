@@ -73,7 +73,8 @@ public class GeminiExtractionClient {
             throw new GeminiExtractionException("Gemini API key is not configured on the backend (GEMINI_API_KEY missing).");
         }
 
-        String model = properties.getGemini().getModel();
+        String rawModel = properties.getGemini().getModel();
+        String model = normalizeModelId(rawModel);
         String baseUrl = properties.getGemini().getBaseUrl().replaceAll("/+$", "");
         String endpoint = baseUrl + "/models/" + model + ":generateContent";
         int timeoutSeconds = Math.max(10, properties.getGemini().getTimeoutSeconds());
@@ -132,11 +133,28 @@ public class GeminiExtractionClient {
         if (!parts.isArray() || parts.isEmpty()) {
             throw new GeminiExtractionException("Gemini response candidate contained no content parts.");
         }
-        String text = parts.get(0).path("text").asText(null);
-        if (text == null || text.isBlank()) {
-            throw new GeminiExtractionException("Gemini response contained blank structured output.");
+        String fallbackText = null;
+        for (JsonNode part : parts) {
+            String candidateText = part.path("text").asText(null);
+            if (candidateText != null && !candidateText.isBlank()) {
+                if (!part.path("thought").asBoolean(false)) {
+                    return candidateText;
+                }
+                fallbackText = candidateText;
+            }
         }
-        return text;
+        if (fallbackText != null) {
+            return fallbackText;
+        }
+        throw new GeminiExtractionException("Gemini response contained blank structured output.");
+    }
+
+    private String normalizeModelId(String model) {
+        if (model == null || model.isBlank()) {
+            return "gemini-3.5-flash-lite";
+        }
+        String trimmed = model.trim();
+        return trimmed.startsWith("models/") ? trimmed.substring("models/".length()) : trimmed;
     }
 
     private String extractApiErrorMessage(String responseBody) {
@@ -173,7 +191,7 @@ public class GeminiExtractionClient {
         );
 
         Map<String, Object> generationConfig = new LinkedHashMap<>();
-        generationConfig.put("temperature", 0.0);
+        generationConfig.put("thinkingConfig", Map.of("thinkingLevel", "MINIMAL"));
         generationConfig.put("responseMimeType", "application/json");
         generationConfig.put("responseSchema", buildResponseSchema());
 

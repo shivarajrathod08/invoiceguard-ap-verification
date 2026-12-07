@@ -292,6 +292,400 @@ class InvoiceGuardIntegrationTest {
                 .andExpect(jsonPath("$.duplicateStatus").value("EXACT_IDENTITY"));
     }
 
+    @Test
+    void layer2IdentityDuplicateDetectsSameVendorAndInvoiceAcrossDifferentPdfBytesAndGuardsVerify() throws Exception {
+        byte[] pdf1 = createSyntheticPdf("Original ABC Office Supplies ABC-2026-1042");
+        byte[] pdf2 = createSyntheticPdf("Re-saved InvoiceGuard_Same_Invoice_Different_File ABC-2026-1042");
+
+        String extractionJson = """
+                {
+                  "vendorName": "ABC OFFICE SUPPLIES LTD.",
+                  "vendorTaxId": "TAX-ABC-01",
+                  "invoiceNumber": "ABC-2026-1042",
+                  "invoiceDate": "2026-12-01",
+                  "dueDate": "2026-12-31",
+                  "currency": "USD",
+                  "subtotal": 70.00,
+                  "taxAmount": 7.00,
+                  "discountAmount": 0.00,
+                  "grandTotal": 77.00,
+                  "lineItems": [{"description": "Office Paper", "quantity": 7, "unitPrice": 10.00, "lineTotal": 70.00}]
+                }
+                """;
+        when(geminiClient.extractInvoice(any(), anyString())).thenReturn(parser.parse(extractionJson));
+
+        MvcResult firstRes = mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                        .file(new MockMultipartFile("file", "sample.pdf", "application/pdf", pdf1)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("READY_FOR_REVIEW"))
+                .andExpect(jsonPath("$.duplicateStatus").value("NONE"))
+                .andReturn();
+        String firstId = objectMapper.readTree(firstRes.getResponse().getContentAsString()).get("id").asText();
+
+        // Different PDF bytes, same extracted vendor + invoice number -> must flag EXACT_IDENTITY + NEEDS_REVIEW + audit
+        MvcResult dupRes = mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                        .file(new MockMultipartFile("file", "InvoiceGuard_Same_Invoice_Different_File.pdf", "application/pdf", pdf2)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("NEEDS_REVIEW"))
+                .andExpect(jsonPath("$.duplicateStatus").value("EXACT_IDENTITY"))
+                .andExpect(jsonPath("$.duplicateMatchInvoiceId").value(firstId))
+                .andReturn();
+        String dupId = objectMapper.readTree(dupRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(get("/api/invoices/" + dupId + "/audit"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.eventType=='DUPLICATE_DETECTED')]").isNotEmpty());
+
+        // Backend guardrail: cannot verify duplicate without comment or without explicit reviewer identity
+        mockMvc.perform(post("/api/invoices/" + dupId + "/review")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"decision":"VERIFY","reviewerName":"M. Vance","comment":""}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/invoices/" + dupId + "/review")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"decision":"VERIFY","reviewerName":"","comment":"Explicit override justification."}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        // Explicit reviewer + justification succeeds and records duplicateOverride in audit trail
+        mockMvc.perform(post("/api/invoices/" + dupId + "/review")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"decision":"VERIFY","reviewerName":"M. Vance","comment":"Confirmed separate approved delivery."}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("VERIFIED"));
+
+        mockMvc.perform(get("/api/invoices/" + dupId + "/audit"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].eventType").value("INVOICE_VERIFIED"))
+                .andExpect(jsonPath("$[0].details.duplicateOverride").value(true));
+    }
+
+    @Test
+    void layer2HandlesVendorVariationsDifferentVendorDifferentInvoiceAndVerifiedOrRejectedMatches() throws Exception {
+        byte[] origPdf = createSyntheticPdf("Original ABC");
+        when(geminiClient.extractInvoice(any(), anyString())).thenReturn(parser.parse("""
+                {
+                  "vendorName": "ABC OFFICE SUPPLIES LTD.",
+                  "vendorTaxId": "TAX-ABC-01",
+                  "invoiceNumber": "ABC-2026-1042",
+                  "invoiceDate": "2026-12-01",
+                  "dueDate": "2026-12-31",
+                  "currency": "USD",
+                  "subtotal": 70.00,
+                  "taxAmount": 7.00,
+                  "grandTotal": 77.00,
+                  "lineItems": [{"description": "Supplies", "quantity": 7, "unitPrice": 10.00, "lineTotal": 70.00}]
+                }
+                """));
+
+        MvcResult origRes = mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                        .file(new MockMultipartFile("file", "abc_orig.pdf", "application/pdf", origPdf)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String origId = objectMapper.readTree(origRes.getResponse().getContentAsString()).get("id").asText();
+
+        // Verify original invoice -> subsequent match against VERIFIED invoice must flag EXACT_IDENTITY
+        mockMvc.perform(post("/api/invoices/" + origId + "/review")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"decision":"VERIFY","reviewerName":"M. Vance","comment":"Verified clean invoice."}
+                                """))
+                .andExpect(status().isOk());
+
+        byte[] variantPdf = createSyntheticPdf("Variant ABC");
+        when(geminiClient.extractInvoice(any(), anyString())).thenReturn(parser.parse("""
+                {
+                  "vendorName": "  abc  office, supplies  limited ",
+                  "vendorTaxId": "TAX-ABC-01",
+                  "invoiceNumber": "ABC 2026/1042",
+                  "invoiceDate": "2026-12-01",
+                  "dueDate": "2026-12-31",
+                  "currency": "USD",
+                  "subtotal": 70.00,
+                  "taxAmount": 7.00,
+                  "grandTotal": 77.00,
+                  "lineItems": [{"description": "Supplies", "quantity": 7, "unitPrice": 10.00, "lineTotal": 70.00}]
+                }
+                """));
+
+        mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                        .file(new MockMultipartFile("file", "abc_variant.pdf", "application/pdf", variantPdf)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("NEEDS_REVIEW"))
+                .andExpect(jsonPath("$.duplicateStatus").value("EXACT_IDENTITY"))
+                .andExpect(jsonPath("$.duplicateMatchInvoiceId").value(origId));
+
+        // Same invoice number with a DIFFERENT vendor -> must NOT flag duplicate
+        byte[] diffVendorPdf = createSyntheticPdf("Different Vendor");
+        when(geminiClient.extractInvoice(any(), anyString())).thenReturn(parser.parse("""
+                {
+                  "vendorName": "XYZ LOGISTICS INC.",
+                  "vendorTaxId": "TAX-XYZ-99",
+                  "invoiceNumber": "ABC-2026-1042",
+                  "invoiceDate": "2026-12-01",
+                  "dueDate": "2026-12-31",
+                  "currency": "USD",
+                  "subtotal": 70.00,
+                  "taxAmount": 7.00,
+                  "grandTotal": 77.00,
+                  "lineItems": [{"description": "Freight", "quantity": 1, "unitPrice": 70.00, "lineTotal": 70.00}]
+                }
+                """));
+
+        mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                        .file(new MockMultipartFile("file", "xyz.pdf", "application/pdf", diffVendorPdf)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("READY_FOR_REVIEW"))
+                .andExpect(jsonPath("$.duplicateStatus").value("NONE"));
+
+        // Different invoice number with the SAME vendor (and different amount) -> must NOT flag duplicate
+        byte[] diffInvPdf = createSyntheticPdf("Different Invoice Number");
+        when(geminiClient.extractInvoice(any(), anyString())).thenReturn(parser.parse("""
+                {
+                  "vendorName": "ABC OFFICE SUPPLIES LTD.",
+                  "vendorTaxId": "TAX-ABC-01",
+                  "invoiceNumber": "ABC-2026-9999",
+                  "invoiceDate": "2026-12-05",
+                  "dueDate": "2027-01-04",
+                  "currency": "USD",
+                  "subtotal": 120.00,
+                  "taxAmount": 12.00,
+                  "grandTotal": 132.00,
+                  "lineItems": [{"description": "Binders", "quantity": 12, "unitPrice": 10.00, "lineTotal": 120.00}]
+                }
+                """));
+
+        mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                        .file(new MockMultipartFile("file", "abc_diff_num.pdf", "application/pdf", diffInvPdf)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("READY_FOR_REVIEW"))
+                .andExpect(jsonPath("$.duplicateStatus").value("NONE"));
+
+        // Match against a previously REJECTED invoice -> still detects EXACT_IDENTITY + logs DUPLICATE_DETECTED
+        byte[] rejectedOrigPdf = createSyntheticPdf("Rejected Invoice Original");
+        when(geminiClient.extractInvoice(any(), anyString())).thenReturn(parser.parse("""
+                {
+                  "vendorName": "NORTHSTAR FLEET LTD.",
+                  "vendorTaxId": "TAX-NSF-02",
+                  "invoiceNumber": "NSF-2026-500",
+                  "invoiceDate": "2026-12-01",
+                  "dueDate": "2026-12-31",
+                  "currency": "USD",
+                  "subtotal": 200.00,
+                  "taxAmount": 20.00,
+                  "grandTotal": 220.00,
+                  "lineItems": [{"description": "Service", "quantity": 1, "unitPrice": 200.00, "lineTotal": 200.00}]
+                }
+                """));
+
+        MvcResult rejOrigRes = mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                        .file(new MockMultipartFile("file", "nsf_orig.pdf", "application/pdf", rejectedOrigPdf)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String rejOrigId = objectMapper.readTree(rejOrigRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(post("/api/invoices/" + rejOrigId + "/review")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"decision":"REJECT","reviewerName":"M. Vance","comment":"Unauthorized charge."}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+
+        byte[] resubmittedPdf = createSyntheticPdf("Resubmitted Rejected Invoice Different File");
+        MvcResult resubRes = mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                        .file(new MockMultipartFile("file", "nsf_resub.pdf", "application/pdf", resubmittedPdf)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("NEEDS_REVIEW"))
+                .andExpect(jsonPath("$.duplicateStatus").value("EXACT_IDENTITY"))
+                .andExpect(jsonPath("$.duplicateMatchInvoiceId").value(rejOrigId))
+                .andReturn();
+        String resubId = objectMapper.readTree(resubRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(get("/api/invoices/" + resubId + "/audit"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.eventType=='DUPLICATE_DETECTED')]").isNotEmpty());
+    }
+
+    @Test
+    void concurrentUploadsOfSameInvoiceIdentityWithDifferentPdfBytesFlagOneDuplicate() throws Exception {
+        byte[] pdfA = createSyntheticPdf("Concurrent Identity Upload A");
+        byte[] pdfB = createSyntheticPdf("Concurrent Identity Upload B");
+
+        when(geminiClient.extractInvoice(any(), anyString())).thenReturn(parser.parse("""
+                {
+                  "vendorName": "ABC OFFICE SUPPLIES LTD.",
+                  "vendorTaxId": "TAX-ABC-01",
+                  "invoiceNumber": "ABC-2026-CONC",
+                  "invoiceDate": "2026-12-01",
+                  "dueDate": "2026-12-31",
+                  "currency": "USD",
+                  "subtotal": 70.00,
+                  "taxAmount": 7.00,
+                  "grandTotal": 77.00,
+                  "lineItems": [{"description": "Supplies", "quantity": 7, "unitPrice": 10.00, "lineTotal": 70.00}]
+                }
+                """));
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch gate = new CountDownLatch(1);
+        Callable<String> taskA = () -> {
+            gate.await(5, TimeUnit.SECONDS);
+            MvcResult r = mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                            .file(new MockMultipartFile("file", "concA.pdf", "application/pdf", pdfA)))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+            return objectMapper.readTree(r.getResponse().getContentAsString()).get("duplicateStatus").asText();
+        };
+        Callable<String> taskB = () -> {
+            gate.await(5, TimeUnit.SECONDS);
+            MvcResult r = mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                            .file(new MockMultipartFile("file", "concB.pdf", "application/pdf", pdfB)))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+            return objectMapper.readTree(r.getResponse().getContentAsString()).get("duplicateStatus").asText();
+        };
+
+        Future<String> fA = pool.submit(taskA);
+        Future<String> fB = pool.submit(taskB);
+        gate.countDown();
+
+        List<String> dupStatuses = List.of(fA.get(15, TimeUnit.SECONDS), fB.get(15, TimeUnit.SECONDS));
+        pool.shutdown();
+
+        assertThat(dupStatuses).containsExactlyInAnyOrder("NONE", "EXACT_IDENTITY");
+    }
+
+    @Test
+    void manualCorrectionPersistsChangesAndDoesNotRecordUnchangedSubmission() throws Exception {
+        byte[] pdf = createSyntheticPdf("Address Correction Test");
+        when(geminiClient.extractInvoice(any(), anyString())).thenReturn(parser.parse("""
+                {
+                  "vendorName": "ABC OFFICE SUPPLIES LTD.",
+                  "vendorAddress": "125 Market Street, Suite 400, Springfield, IL 62701, USA",
+                  "vendorTaxId": "TAX-ABC-01",
+                  "invoiceNumber": "ABC-2026-ADDR",
+                  "invoiceDate": "2026-12-01",
+                  "dueDate": "2026-12-31",
+                  "currency": "USD",
+                  "subtotal": 70.00,
+                  "taxAmount": 7.00,
+                  "discountAmount": 0.00,
+                  "grandTotal": 77.00,
+                  "lineItems": [{"description": "Supplies", "quantity": 7, "unitPrice": 10.00, "lineTotal": 70.00}]
+                }
+                """));
+
+        MvcResult uploadRes = mockMvc.perform(multipart("/api/invoices/upload?sync=true")
+                        .file(new MockMultipartFile("file", "addr.pdf", "application/pdf", pdf)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("READY_FOR_REVIEW"))
+                .andReturn();
+        String id = objectMapper.readTree(uploadRes.getResponse().getContentAsString()).get("id").asText();
+
+        // 1. Unchanged submission -> must NOT record FIELD_CORRECTED with 0 fields
+        mockMvc.perform(put("/api/invoices/" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "vendorName": "ABC OFFICE SUPPLIES LTD.",
+                                  "vendorAddress": "125 Market Street, Suite 400, Springfield, IL 62701, USA",
+                                  "vendorTaxId": "TAX-ABC-01",
+                                  "invoiceNumber": "ABC-2026-ADDR",
+                                  "invoiceDate": "2026-12-01",
+                                  "dueDate": "2026-12-31",
+                                  "currency": "USD",
+                                  "subtotal": 70.00,
+                                  "taxAmount": 7.00,
+                                  "discountAmount": 0.00,
+                                  "grandTotal": 77.00,
+                                  "lineItems": [{"description": "Supplies", "quantity": 7, "unitPrice": 10.00, "lineTotal": 70.00}],
+                                  "editedBy": "M. Vance"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorAddress").value("125 Market Street, Suite 400, Springfield, IL 62701, USA"));
+
+        mockMvc.perform(get("/api/invoices/" + id + "/audit"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.eventType=='FIELD_CORRECTED')]").isEmpty());
+
+        // 2. Real vendorAddress change (USA -> India) -> persisted and audited with exact count & field name
+        mockMvc.perform(put("/api/invoices/" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "vendorName": "ABC OFFICE SUPPLIES LTD.",
+                                  "vendorAddress": "125 Market Street, Suite 400, Springfield, IL 62701, India",
+                                  "vendorTaxId": "TAX-ABC-01",
+                                  "invoiceNumber": "ABC-2026-ADDR",
+                                  "invoiceDate": "2026-12-01",
+                                  "dueDate": "2026-12-31",
+                                  "currency": "USD",
+                                  "subtotal": 70.00,
+                                  "taxAmount": 7.00,
+                                  "discountAmount": 0.00,
+                                  "grandTotal": 77.00,
+                                  "lineItems": [{"description": "Supplies", "quantity": 7, "unitPrice": 10.00, "lineTotal": 70.00}],
+                                  "editedBy": "M. Vance"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorAddress").value("125 Market Street, Suite 400, Springfield, IL 62701, India"));
+
+        mockMvc.perform(get("/api/invoices/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorAddress").value("125 Market Street, Suite 400, Springfield, IL 62701, India"));
+
+        mockMvc.perform(get("/api/invoices/" + id + "/audit"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.eventType=='FIELD_CORRECTED')].summary").value(
+                        org.hamcrest.Matchers.contains("Updated 1 field(s) (vendorAddress) and re-ran validation.")))
+                .andExpect(jsonPath("$[?(@.eventType=='FIELD_CORRECTED')].details.changedFieldCount").value(
+                        org.hamcrest.Matchers.contains(1)))
+                .andExpect(jsonPath("$[?(@.eventType=='FIELD_CORRECTED')].details.changedFields[0]").value(
+                        org.hamcrest.Matchers.contains("vendorAddress")))
+                .andExpect(jsonPath("$[?(@.eventType=='FIELD_CORRECTED')].details.changes.vendorAddress.old").value(
+                        org.hamcrest.Matchers.contains("125 Market Street, Suite 400, Springfield, IL 62701, USA")))
+                .andExpect(jsonPath("$[?(@.eventType=='FIELD_CORRECTED')].details.changes.vendorAddress.new").value(
+                        org.hamcrest.Matchers.contains("125 Market Street, Suite 400, Springfield, IL 62701, India")));
+
+        // 3. Line item value change without changing row count -> detected & re-validated (FIN-001/FIN-002 fail)
+        mockMvc.perform(put("/api/invoices/" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "vendorName": "ABC OFFICE SUPPLIES LTD.",
+                                  "vendorAddress": "125 Market Street, Suite 400, Springfield, IL 62701, India",
+                                  "vendorTaxId": "TAX-ABC-01",
+                                  "invoiceNumber": "ABC-2026-ADDR",
+                                  "invoiceDate": "2026-12-01",
+                                  "dueDate": "2026-12-31",
+                                  "currency": "USD",
+                                  "subtotal": 70.00,
+                                  "taxAmount": 7.00,
+                                  "discountAmount": 0.00,
+                                  "grandTotal": 77.00,
+                                  "lineItems": [{"description": "Supplies", "quantity": 7, "unitPrice": 12.00, "lineTotal": 70.00}],
+                                  "editedBy": "M. Vance"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NEEDS_REVIEW"))
+                .andExpect(jsonPath("$.validationFailCount").value(1));
+
+        mockMvc.perform(get("/api/invoices/" + id + "/audit"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.eventType=='FIELD_CORRECTED')].summary").value(
+                        org.hamcrest.Matchers.hasItem("Updated 1 field(s) (lineItems[0].unitPrice) and re-ran validation.")));
+    }
+
     private byte[] createSyntheticPdf(String text) throws Exception {
         try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             PDPage page = new PDPage();

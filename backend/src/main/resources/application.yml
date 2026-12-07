@@ -51,6 +51,6 @@ invoiceguard:
   dev-failure-simulator-enabled: ${INVOICEGUARD_DEV_FAILURE_SIMULATOR_ENABLED:false}
   gemini:
     api-key: ${GEMINI_API_KEY:}
-    model: ${GEMINI_MODEL:gemini-2.5-flash}
+    model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
     base-url: https://generativelanguage.googleapis.com/v1beta
     timeout-seconds: 45

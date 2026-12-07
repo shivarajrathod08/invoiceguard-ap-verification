@@ -59,7 +59,7 @@ export function InvoiceDetailPage({ clerkName }: InvoiceDetailPageProps) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState(100);
-  const [bannerMsg, setBannerMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [bannerMsg, setBannerMsg] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
 
   // Editable form state
   const [vendorName, setVendorName] = useState('');
@@ -157,15 +157,24 @@ export function InvoiceDetailPage({ clerkName }: InvoiceDetailPageProps) {
         })),
         editedBy: clerkName,
       };
+      const previousLatestCorrectionId = auditEvents.find((e) => e.eventType === 'FIELD_CORRECTED')?.id ?? null;
       const updated = await api.updateInvoice(id, payload);
       const events = await api.getInvoiceAudit(id);
+      const newLatestCorrectionId = events.find((e) => e.eventType === 'FIELD_CORRECTED')?.id ?? null;
       setInvoice(updated);
       setAuditEvents(events);
       syncFormFromInvoice(updated);
-      setBannerMsg({
-        type: 'success',
-        text: 'Corrections saved, audit event recorded, and deterministic validation re-run.',
-      });
+      if (newLatestCorrectionId && newLatestCorrectionId !== previousLatestCorrectionId) {
+        setBannerMsg({
+          type: 'success',
+          text: 'Corrections saved, audit event recorded, and deterministic validation re-run.',
+        });
+      } else {
+        setBannerMsg({
+          type: 'info',
+          text: 'No field changes detected — existing values kept without recording a correction event.',
+        });
+      }
     } catch (e) {
       setBannerMsg({
         type: 'error',
@@ -317,6 +326,8 @@ export function InvoiceDetailPage({ clerkName }: InvoiceDetailPageProps) {
             className={`rounded-lg p-3.5 text-[13px] border flex items-center justify-between gap-3 ${
               bannerMsg.type === 'success'
                 ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                : bannerMsg.type === 'info'
+                ? 'bg-surface-container-low border-outline-variant text-on-surface'
                 : 'bg-error-container border-error/40 text-on-error-container'
             }`}
           >

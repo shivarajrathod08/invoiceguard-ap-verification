@@ -79,7 +79,7 @@ public class DuplicateDetectionService {
         // because Hibernate auto-flush would flush them while duplicateStatus is still NONE.
         if (normVendor != null && normInvNum != null) {
             invoiceRepository.acquireAdvisoryLock("identity:" + normVendor + "|" + normInvNum);
-            List<InvoiceEntity> identityMatches = invoiceRepository.findCanonicalByVendorAndInvoiceNumber(
+            List<InvoiceEntity> identityMatches = invoiceRepository.findIdentityMatchesByVendorAndInvoiceNumber(
                     normVendor, normInvNum, invoice.getId());
             if (!identityMatches.isEmpty()) {
                 InvoiceEntity match = identityMatches.get(0);
@@ -93,6 +93,12 @@ public class DuplicateDetectionService {
                 invoice.setDuplicateStatus(DuplicateStatus.EXACT_IDENTITY);
                 invoice.setNormalizedVendorName(normVendor);
                 invoice.setNormalizedInvoiceNumber(normInvNum);
+                String reason = match.getStatus() == com.invoiceguard.invoice.InvoiceStatus.REJECTED
+                        ? "Normalized supplier name and invoice number match a previously rejected invoice."
+                        : "Normalized supplier name and invoice number match an existing invoice (" + match.getStatus() + ").";
+                String recommendedAction = match.getStatus() == com.invoiceguard.invoice.InvoiceStatus.REJECTED
+                        ? "Verify whether this is an authorized corrected resubmission of the rejected invoice or reject again."
+                        : "Verify whether this is a re-formatted duplicate submission of the same invoice and reject if already in AP.";
                 return new DuplicateCheckResult(
                         DuplicateStatus.EXACT_IDENTITY,
                         match.getId(),
@@ -101,8 +107,8 @@ public class DuplicateDetectionService {
                         match.getStatus().name(),
                         match.getCreatedAt(),
                         fields,
-                        "Normalized supplier name and invoice number match an existing active invoice.",
-                        "Verify whether this is a re-formatted duplicate submission of the same invoice and reject if already in AP."
+                        reason,
+                        recommendedAction
                 );
             }
         }
