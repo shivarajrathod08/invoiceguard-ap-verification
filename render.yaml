@@ -1,0 +1,28 @@
+databases:
+  - name: invoiceguard-db
+    plan: free
+    databaseName: invoiceguard
+    user: invoiceguard
+
+services:
+  - type: web
+    name: invoiceguard-app
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: invoiceguard-db
+          property: connectionString
+      - key: INVOICEGUARD_ENVIRONMENT
+        value: production
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: INVOICEGUARD_MAX_UPLOAD_MB
+        value: "15"
+      - key: INVOICEGUARD_DEV_FAILURE_SIMULATOR_ENABLED
+        value: "false"
+      - key: GEMINI_API_KEY
+        sync: false
