@@ -49,9 +49,9 @@ For the MVP, I made the following assumptions:
 - Vendor name and invoice number are the primary identifiers for duplicate detection (normalized deterministically for punctuation, case, separators, and common trailing legal suffixes such as `Ltd`, `Inc`, `Corp`, `LLC`).
 - Similar vendor, amount, and date combinations are treated as `POTENTIAL` duplicates for human review rather than automatically confirmed duplicates.
 - Missing or unreadable information requires human review.
-- A clerk must explicitly verify or reject an invoice (with mandatory comments when rejecting or verifying flagged/duplicate items).
+- A clerk must explicitly verify or reject an invoice (with an explicit reviewer identity and mandatory non-blank audit comment when rejecting or verifying items with `FAIL` rules or any duplicate flag: `EXACT_FILE`, `EXACT_IDENTITY`, or `POTENTIAL`).
 - Verification (`VERIFIED`) approves for downstream AP processing only and **never** authorizes or executes payment.
-- Uploaded files are processed transiently in memory (`TEMPORARY_IN_MEMORY`, bounded 25-item cache) without claiming permanent file retention on ephemeral container storage.
+- Uploaded files are hashed (SHA-256) and held transiently in memory (`TEMPORARY_IN_MEMORY`, bounded 25-item preview cache) without claiming permanent file retention on ephemeral container storage, while structured invoice records, line items, validation results, and audit history are persisted in PostgreSQL.
 - Synthetic invoices ([`samples/`](./samples/)) are used for development and testing.
 
 These assumptions should be revisited with the council before production use. See [`QUESTIONS_AND_ASSUMPTIONS.md`](./QUESTIONS_AND_ASSUMPTIONS.md) for the complete 16-question analysis.
@@ -180,27 +180,39 @@ API documentation (when backend is running): `http://localhost:8080/swagger-ui.h
 
 **Free-tier limitations:** Render Free web services spin down after 15 minutes of idle (~30–60s cold start), and Render Free PostgreSQL databases expire 30 days after creation unless upgraded to a paid plan.
 
-### Live deployment *(pending Render sign-in & valid GEMINI_API_KEY)*
+### Live deployment *(pending Docker & Render verification)*
 
 **Render application:** <YOUR_RENDER_DEPLOYMENT_URL>
 
 **API health check:** <YOUR_RENDER_HEALTH_CHECK_URL>
 
+> Note: `Dockerfile` and `render.yaml` are configured in the repository, but Docker image builds and live Render deployment have **not yet been verified**.
+
 ---
 
 ## How I checked it works
 
-Automated tests (`./mvnw.cmd test`) passed **17/17 tests** (0 failures, 0 errors, 0 skipped) against PostgreSQL 18.6, and synthetic invoices in [`samples/`](./samples/) were tested end-to-end against `http://localhost:8080` and verified in Chromium:
+### 1. Automated tests & production build
 
-| Test | Scenario | Expected result | Actual observed result |
-|---|---|---|---|
-| 1 | Clean invoice (`test1_clean_invoice.pdf`) | Successful extraction and validation | Local `GEMINI_API_KEY` returned `HTTP 400 API key not valid` (marked `FAILED` honestly with `EXTRACTION_FAILED` audit); manual field entry via `PUT` passed all 11 deterministic rules (`READY_FOR_REVIEW`) and `POST /review` transitioned to `VERIFIED`. |
-| 2 | Poor-quality scanned invoice (`test2_poor_quality_scan.png`) | Uncertain/missing fields flagged for review | Missing Tax ID and smudged date flagged `DAT-001 FAIL`, `VND-002 WARNING`, `DAT-002 WARNING` (`NEEDS_REVIEW`). |
-| 3 | Incorrect grand total (`test3_incorrect_grand_total.pdf`) | Financial inconsistency detected | `FIN-003 FAIL` detected (`Expected 5500.00, Extracted 6150.00`, `NEEDS_REVIEW`). Clerk edit to `5500.00` logged `FIELD_CORRECTED` diffs and passed (`READY_FOR_REVIEW`). |
-| 4 | Duplicate invoice upload (`test1` re-upload & `test4_duplicate_identity_scan.png`) | Duplicate identified across file & identity layers | Layer 1 flagged `EXACT_FILE` (SHA-256) immediately; Layer 2 flagged `EXACT_IDENTITY` across PDF vs. PNG after fixing a Hibernate auto-flush ordering bug; clerk rejected (`REJECTED`). Concurrent 2-thread upload test passed (`NONE` + `EXACT_FILE`). |
-| 5 | Missing or unreadable fields (`test5_missing_fields.pdf`) | Missing information flagged for human review | `VND-001 FAIL` and `INV-001 FAIL` (`NEEDS_REVIEW`); `VERIFY` blocked with HTTP `400`. |
+- **Backend tests (`./mvnw.cmd test` / `./mvnw.cmd test package`):** **25/25 tests passed** (`0` failures, `0` errors, `0` skipped) against PostgreSQL 18.6 (`InvoiceGuardIntegrationTest` uses `@MockitoBean GeminiExtractionClient` for deterministic offline execution; `GeminiExtractionClientTest` verifies the `gemini-3.5-flash-lite` HTTP/JSON contract against an embedded `HttpServer`).
+- **Frontend production build (`npm run build`):** `tsc -b && vite build` completed cleanly with zero TypeScript or bundling errors.
 
-Additional tests verified: `POTENTIAL` duplicate detection (`test6_potential_duplicate.pdf`), unsupported `.txt` rejection (`400`), encrypted PDF rejection (`400`), and Gemini API timeout handling (`FAILED` + audit event). Full logs, defects found, and fixes are recorded in [`VERIFICATION_LOG.md`](./VERIFICATION_LOG.md).
+### 2. Manual end-to-end verification (live Gemini `gemini-3.5-flash-lite` + PostgreSQL)
+
+Live extraction via `gemini-3.5-flash-lite` was tested end-to-end locally with synthetic documents and PostgreSQL 18.6:
+
+| Scenario | Verified behavior |
+|---|---|
+| **Non-invoice PDF (academic report)** | Gemini did not hallucinate missing invoice identifiers; missing required fields were detected and flagged for human review. |
+| **Synthetic sample invoice PDF** | Live Gemini extraction populated vendor, invoice number, dates, line items, and totals; deterministic engine passed **11/11 financial validation rules** (`0` warnings, `0` failures). |
+| **Manual field correction & re-validation** | Editing a header/line-item field persisted changes to PostgreSQL, recorded the exact changed-field count and diff in `FIELD_CORRECTED`, skipped false `FIELD_CORRECTED` events on unchanged saves, and re-ran deterministic validation. |
+| **Verification (`VERIFIED` ≠ `PAID`)** | Clerk verified the reviewed invoice for downstream AP processing; confirmed verification never executes or authorizes payment. |
+| **Exact-file duplicate (`EXACT_FILE`)** | Re-uploading identical bytes triggered SHA-256 duplicate detection and logged `DUPLICATE_DETECTED`. |
+| **Cross-file identity duplicate (`EXACT_IDENTITY`)** | Uploading a different PDF with the same normalized vendor and invoice number triggered Layer 2 identity-based duplicate detection and logged `DUPLICATE_DETECTED`. |
+| **Duplicate guardrail & rejection** | Backend blocked verification of flagged duplicates unless an explicit reviewer identity and non-blank override reason were supplied; duplicate rejection (`REJECTED`) required and recorded a mandatory audit reason. |
+| **Edge-case synthetic suite (`samples/`)** | Verified poor-quality scan warnings, incorrect grand total (`FIN-003 FAIL`), missing fields (`VND-001`/`INV-001 FAIL`), `POTENTIAL` duplicates, unsupported `.txt` (`400`), encrypted PDF rejection (`400`), and 2-thread concurrent uploads. |
+
+Full automated and manual verification details—including untested areas—are documented in [`VERIFICATION_LOG.md`](./VERIFICATION_LOG.md).
 
 ---
 
@@ -219,9 +231,9 @@ AI-generated extraction results are treated as untrusted input. Backend validati
 ## Known Limitations
 
 - **No Enterprise Auth/RBAC:** The MVP records an editable clerk identity (`M. Vance` default) for audit attribution rather than enforcing SSO/RBAC login; do not expose as an unauthenticated production AP system.
-- **Transient File Preview Only:** Uploaded files are hashed and held in an in-memory LRU cache (`TEMPORARY_IN_MEMORY`, 25-file cap) and are not persisted across container restarts.
-- **Vendor Master & Normalization:** Suffix/punctuation normalization catches formatting differences but cannot reconcile unrelated DBA trading names without an external Vendor Master database.
-- **Local Gemini Key:** Live AI extraction on the local test machine hit `HTTP 400 API key not valid` due to the local environment key; live Gemini extraction will execute once a valid `GEMINI_API_KEY` is configured on Render.
+- **Transient File Preview Only:** Uploaded files are hashed and held in an in-memory LRU cache (`TEMPORARY_IN_MEMORY`, 25-file cap) and are not persisted across container restarts (invoice metadata, line items, validation results, and audit history persist in PostgreSQL).
+- **Vendor Master & Normalization:** Suffix/punctuation/Unicode normalization catches formatting differences but cannot reconcile unrelated DBA trading names without an external Vendor Master database.
+- **Container & Cloud Deployment Pending:** `Dockerfile` and `render.yaml` are provided, but Docker image builds and live Render cloud deployment have not yet been executed or verified.
 
 ---
 

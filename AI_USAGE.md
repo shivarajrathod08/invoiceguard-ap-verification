@@ -10,19 +10,19 @@ This document transparently explains how AI tools were used during development, 
    - Used in Phase 2 to create the **InvoiceGuard** design system (`assets/409afe01f17f4ae6ad26b355a73a507a`) and generate the 7 application screens (`Dashboard`, `Upload Supplier Invoice`, `Invoice Processing`, `All Invoices`, `Invoice Details and Review`, `Audit History`, and `Settings & System Information`).
    - All generated HTML/CSS tokens, color palette (`#1E40AF` primary, `#F8F9FF` canvas, `#FFFFFF` cards), Inter typography, tabular numerals, and split-screen layout were inspected and used as the source of truth for the React + TypeScript implementation.
 2. **AI Coding Assistant:**
-   - Assisted with scaffolding the Spring Boot 3.5 modular monolith, Flyway PostgreSQL schema, React/TypeScript views, JUnit/MockMvc integration tests, Dockerfile, and documentation.
-   - All generated code was compiled, reviewed, and verified via automated tests (`mvn test`, `tsc -b && vite build`) and live end-to-end testing against PostgreSQL and Gemini.
+   - Assisted throughout implementation, debugging, refactoring, test authoring, and documentation for the Spring Boot 3.5 modular monolith, Flyway PostgreSQL schema, React/TypeScript views, JUnit/MockMvc integration tests, `Dockerfile`, and `render.yaml`.
+   - All generated or AI-assisted code and fixes were compiled, inspected, and verified via automated tests (`.\mvnw.cmd test package`, `npm run build`) and live end-to-end testing against PostgreSQL and Gemini.
 
 ---
 
 ## 2. How Google Gemini Is Used at Runtime
 
-- **Role:** Multimodal document data extraction only (`gemini-3.5-flash-lite` via server-side `GeminiExtractionClient` calling the Gemini REST `generateContent` endpoint).
+- **Role:** Advisory multimodal document data extraction only (`gemini-3.5-flash-lite` via server-side `GeminiExtractionClient` calling the Gemini REST `generateContent` endpoint). AI never performs deterministic financial validation, duplicate detection, review decisions, or payment authorization/execution.
 - **Security & Isolation:**
   - The `GEMINI_API_KEY` is stored strictly on the backend via environment variables and transmitted only in the `x-goog-api-key` HTTP header. It is never exposed to the browser or committed to Git.
   - System instructions explicitly treat all text/visuals inside uploaded invoices as **untrusted data** to defend against prompt injection embedded in supplier documents.
 - **Structured Output & Anti-Fabrication:**
-  - Calls use `temperature: 0.0`, `responseMimeType: "application/json"`, and a strict `responseSchema` matching `ExtractedInvoiceData`.
+  - Calls configure `thinkingConfig: { thinkingLevel: "MINIMAL" }`, `responseMimeType: "application/json"`, and a strict `responseSchema` matching `ExtractedInvoiceData`.
   - Gemini is instructed to return `null` for missing or unreadable fields, preserve invoice numbers verbatim (including leading zeros and punctuation), and record `extractionNotes` and `evidenceSnippets`.
   - Raw model JSON is persisted in `invoices.raw_extraction_json` for auditability, and `ExtractionResultParser` sanitizes and validates every field before saving.
 - **Failure Handling:**
@@ -46,6 +46,6 @@ This document transparently explains how AI tools were used during development, 
 
 ## 4. Developer Review & Verification
 
-- Every SQL migration, `BigDecimal` rule, concurrency lock, error handler, and React component was inspected and executed against real PostgreSQL 18 and real Gemini API calls.
-- Automated unit and MockMvc integration tests (including 2-thread concurrent duplicate uploads, encrypted PDF rejection, math mismatch correction, and timeout failure handling) were executed and verified passing without mocked database layers.
-- Live synthetic invoice tests (PDFs and messy rotated/noisy PNG scans) were run end-to-end and documented in [`VERIFICATION_LOG.md`](./VERIFICATION_LOG.md).
+- Every SQL migration, `BigDecimal` rule, concurrency lock, duplicate check, error handler, and React component was inspected and tested against real PostgreSQL 18.6.
+- **Automated suite (`25/25` backend tests + `npm run build`):** `GeminiExtractionClientTest` verifies the `gemini-3.5-flash-lite` HTTP/JSON contract against an embedded `HttpServer`, while `InvoiceGuardIntegrationTest` runs MockMvc + PostgreSQL 18.6 tests with `@MockitoBean GeminiExtractionClient` for deterministic offline execution.
+- **Live manual end-to-end verification:** Live `gemini-3.5-flash-lite` extraction was executed locally with both a non-invoice PDF and synthetic sample invoice PDFs, along with manual correction, duplicate detection, and review workflows documented in [`VERIFICATION_LOG.md`](./VERIFICATION_LOG.md). Docker builds and live Render deployment remain unverified.
