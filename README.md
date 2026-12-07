@@ -13,7 +13,7 @@ The goal is not to replace human approval with AI. Instead, the system combines 
 ## Live Demo & Video Demonstration
 
 - **Live Application:** [https://invoiceguard-1zfh.onrender.com/](https://invoiceguard-1zfh.onrender.com/) *(Render free-tier instances may take 30–60s to wake from idle)*
-- **Video Demonstration:** [Watch the InvoiceGuard Demo Video (Google Drive)](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view?usp=sharing)
+- **Video Demonstration:** [Watch InvoiceGuard Demo Video](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view)
 - **GitHub Repository:** [https://github.com/shivarajrathod08/invoiceguard-ap-verification](https://github.com/shivarajrathod08/invoiceguard-ap-verification)
 
 ---
@@ -260,6 +260,6 @@ AI-generated extraction results are treated as untrusted input. Backend validati
 
 ## Demo
 
-- **Video Demonstration:** [Watch the InvoiceGuard Demo Video (Google Drive)](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view?usp=sharing)
+- **Video Demonstration:** [Watch InvoiceGuard Demo Video](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view)
 - **Live Application:** [https://invoiceguard-1zfh.onrender.com/](https://invoiceguard-1zfh.onrender.com/)
 - **Source Repository:** [https://github.com/shivarajrathod08/invoiceguard-ap-verification](https://github.com/shivarajrathod08/invoiceguard-ap-verification)

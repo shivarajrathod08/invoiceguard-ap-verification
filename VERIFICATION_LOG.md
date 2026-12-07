@@ -6,7 +6,7 @@
 
 - **GitHub Repository:** [https://github.com/shivarajrathod08/invoiceguard-ap-verification](https://github.com/shivarajrathod08/invoiceguard-ap-verification)
 - **Live Application (Render):** [https://invoiceguard-1zfh.onrender.com/](https://invoiceguard-1zfh.onrender.com/)
-- **Demo Video (3–5 min):** [Watch the InvoiceGuard Demo Video (Google Drive)](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view?usp=sharing)
+- **Demo Video (3–5 min):** [Watch InvoiceGuard Demo Video](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view)
 
 ---
 
@@ -49,7 +49,7 @@ Manual browser and API tests were executed locally against PostgreSQL 18.6 using
 
 ## 3. Deployment Status & Remaining Unverified / Out-of-Scope Items
 
-- **Render Deployment (`render.yaml` / `Dockerfile`):** The application is deployed at [https://invoiceguard-1zfh.onrender.com/](https://invoiceguard-1zfh.onrender.com/) and demonstrated in the [Google Drive demo video](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view?usp=sharing). However, no independent post-deploy `/api/health` probe was executed as part of this verification log.
+- **Render Deployment (`render.yaml` / `Dockerfile`):** The application is deployed at [https://invoiceguard-1zfh.onrender.com/](https://invoiceguard-1zfh.onrender.com/) and demonstrated in the [Google Drive demo video](https://drive.google.com/file/d/1aUoGnsBkx8RF3ql8P9gjNB7Zr-JUwUWp/view). However, no independent post-deploy `/api/health` probe was executed as part of this verification log.
 - **>15 MB upload payload test:** Exceeding `spring.servlet.multipart.max-file-size` (`15MB`) has not been explicitly tested end-to-end in the browser.
 - **Database outage UI simulation:** Live UI behavior during an active PostgreSQL outage has not been simulated manually.
 - **Enterprise Auth / RBAC:** Intentionally not implemented in this MVP (audit attribution uses an editable reviewer identity rather than SSO/RBAC).
